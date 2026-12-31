@@ -1,0 +1,38 @@
+name: Patch Check (lineage-22.1)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply SUSFS patch to lineage-22.1
+        run: |
+          set +e
+          git clone --depth=60 -b lineage-22.1 https://github.com/nashc-dev/android_kernel_realme_nashc.git k
+          cd k
+          {
+            echo "### lineage-22.1 kernel $(head -n 6 Makefile | tr '\n' ' ')"
+            echo "HEAD: $(git rev-parse HEAD)"
+            echo ""
+            echo "=== git apply --check ==="
+            git apply --check "${GITHUB_WORKSPACE}/patches/nashc-4.19-susfs-v2.2.0.patch" 2>&1
+            echo "git apply exit: $?"
+            echo ""
+            echo "=== patch --dry-run --fuzz=3 ==="
+            patch -p1 --dry-run --forward --fuzz=3 < "${GITHUB_WORKSPACE}/patches/nashc-4.19-susfs-v2.2.0.patch" 2>&1 | grep -Ev '^(patching file|Hunk #[0-9]+ succeeded at)' | head -120
+            echo ""
+            echo "=== summary of failed files (patch --dry-run -f) ==="
+            patch -p1 --dry-run --forward --fuzz=3 < "${GITHUB_WORKSPACE}/patches/nashc-4.19-susfs-v2.2.0.patch" 2>&1 | grep -E 'FAILED|rej|hunk' | head -80
+          } > "$GITHUB_WORKSPACE/result.txt" 2>&1
+      - name: Report via issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create --title "patch-check ${{ github.run_id }}" --body-file "$GITHUB_WORKSPACE/result.txt" || true
